@@ -14,6 +14,11 @@ _V031 = KernelSource(
     local_commit="0670c36056d45530524f498f731bf3847a7d4ce0",
     main_commit="283d76d56a45d9bbead5ba650402fb0957abc30c",
 )
+_PREFILL_CONTEXT_KV_ONLY = KernelSource(
+    tag="v0.31.0 with prefill context KV only",
+    local_commit="3f5fbba1c3027469e80def9878eefc80b38ec9c4",
+    main_commit="283d76d56a45d9bbead5ba650402fb0957abc30c",
+)
 
 MANIFEST = Manifest(
     category="dspark",
@@ -86,7 +91,7 @@ MANIFEST = Manifest(
         ),
         Patch(
             id="dspark.speculator.idle_dummy_skip",
-            source=_V031,
+            source=_PREFILL_CONTEXT_KV_ONLY,
             downstream=(
                 "vllm_xcpu_plugin.models.dspark.speculator:XcpuDSparkSpeculator._generate_draft",
             ),
@@ -108,7 +113,7 @@ MANIFEST = Manifest(
                 ),
                 UpstreamRef(
                     target="vllm.v1.worker.gpu.spec_decode.dflash.speculator:DFlashSpeculator.propose",
-                    source_hash="dd98ee612e90b7b69a4c8ca2e91f357c95b9b1ff2eee6c0ce6613a57ef77273f",
+                    source_hash="26fa689ad8ad9fa57982df5994fe510468b9e69ffde9034a8420baf39aa3b7a9",
                     signature_hash="9d016d35e3909614e06447b41f70e8cefee8e8426ec31fa90e24e4116bb66d98",
                 ),
                 UpstreamRef(
@@ -121,6 +126,9 @@ MANIFEST = Manifest(
                 "Worker.execute_dummy_batch wraps runtime idle-DP sync batches "
                 "with torch_xcpu.ops.set_dummy_run(True) (profiling/warmup/"
                 "adaptive-verification leave is_dummy_run() False). When "
+                "propose has zero draft steps (including context-KV-only "
+                "prefill), it stores context KV and returns before the "
+                "query pass. For the query pass, when "
                 "cudagraph_runtime_mode == NONE and is_dummy_run() holds, "
                 "_generate_draft runs _run_model (for cross-DP EP MoE sync) "
                 "and skips _sample_sequential (lm_head + intra-TP all_gather + "

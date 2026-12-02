@@ -57,7 +57,7 @@ def test_vllm_rms_norm_matches_reference(dtype, shape, grouped, layout):
     tol = 2e-2 if dtype != torch.float32 else 1e-5
     torch.testing.assert_close(out.cpu(), expected, atol=tol, rtol=tol)
 
-    # The C++ kernel and the Python kernel kept for shape dumps agree bitwise.
+    # Check bitwise agreement with the Python implementation.
     if layout == "inplace":
         x_ref = x.to("mcpu")
         _rms_norm(x_ref, x_ref, w_dev, 1e-6)
@@ -89,10 +89,9 @@ def test_vllm_rms_norm_rejects_invalid_arguments():
         torch.ops._C.rms_norm(torch.empty_like(xi), xi, None, 1e-6)
 
 
-@pytest.mark.parametrize(
-    "dump,source", [("0", "vllm_rms_norm.cpp"), ("1", "rms_norm_dispatch.py")]
-)
-def test_shape_dumps_keep_the_python_kernel(dump, source):
+@pytest.mark.parametrize("dump", ["0", "1"])
+def test_shape_dumps_keep_the_native_kernel(dump, tmp_path):
+    import json
     import os
     import subprocess
     import sys
@@ -102,10 +101,13 @@ def test_shape_dumps_keep_the_python_kernel(dump, source):
         "import torch, torch_xcpu\n"
         "from vllm_xcpu_plugin.rms_norm_dispatch import register_rms_norm_kernel\n"
         "register_rms_norm_kernel()\n"
+        "x = torch.ones(2, 64, device='mcpu')\n"
+        "torch.ops._C.rms_norm(torch.empty_like(x), x, None, 1e-6)\n"
         "print([l for l in torch._C._dispatch_dump('_C::rms_norm').splitlines()"
         " if l.startswith('PrivateUse1')])\n"
     )
-    env = dict(os.environ, TORCH_XCPU_DUMP_SHAPES=dump)
+    env = dict(os.environ, TORCH_XCPU_DUMP_SHAPES=dump,
+               TORCH_XCPU_DUMP_SHAPES_OUTPUT_DIR=str(tmp_path))
     out = subprocess.run(
         [sys.executable, "-c", code],
         env=env,
@@ -113,4 +115,10 @@ def test_shape_dumps_keep_the_python_kernel(dump, source):
         capture_output=True,
         check=True,
     ).stdout
-    assert source in out
+    assert "vllm_rms_norm.cpp" in out
+    records = list(tmp_path.rglob("rms_norm_*.json"))
+    assert len(records) == int(dump)
+    if records:
+        record = json.loads(records[0].read_text())
+        assert record["tensors"]["input"]["shape"] == [2, 64]
+        assert record["scalars"]["epsilon"] == 1e-6

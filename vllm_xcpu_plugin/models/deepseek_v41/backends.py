@@ -118,6 +118,16 @@ class XcpuDeepseekV41SWAMetadataBuilder(DeepseekV41SparseSWAMetadataBuilder):
             and bool(cm.mm_req_doc_ranges)
             and any(cm.mm_req_doc_ranges.values())
         )
+        # Replay may create inference-mode tensors. Their storage can be
+        # reused without a version counter, so those batches cannot reuse
+        # metadata keyed by addresses and mutation versions.
+        cacheable = not (
+            has_mm
+            or cm.query_start_loc.is_inference()
+            or cm.seq_lens.is_inference()
+            or cm.slot_mapping.is_inference()
+            or (replay_start is not None and replay_start.is_inference())
+        )
         cache_key = (
             self.block_size,
             self.window_size,
@@ -138,9 +148,11 @@ class XcpuDeepseekV41SWAMetadataBuilder(DeepseekV41SparseSWAMetadataBuilder):
             None
             if replay_start is None
             else (replay_start.data_ptr(), replay_start._version),
-        )
+        ) if cacheable else None
+        if not cacheable:
+            self._step_cache.pop(self.device, None)
         cached = self._step_cache.get(self.device)
-        if not has_mm and cached is not None:
+        if cached is not None:
             cached_key, base, base_slot_version, seen = cached
             if cached_key == cache_key and id(self) not in seen:
                 import torch_xcpu
@@ -258,7 +270,7 @@ class XcpuDeepseekV41SWAMetadataBuilder(DeepseekV41SparseSWAMetadataBuilder):
             for ratio, width in self.compressed_widths.items()
             for part, tokens, swa_width in calls
         }
-        if not has_mm:
+        if cacheable:
             self._step_cache[self.device] = (
                 cache_key,
                 metadata,

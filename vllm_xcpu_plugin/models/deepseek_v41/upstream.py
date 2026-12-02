@@ -466,7 +466,10 @@ MANIFEST = Manifest(
                 "all-gather across aux layers into SpShardedAuxHiddenStates when "
                 "use_sequence_parallel and PP=PCP=1). The decoder layers are "
                 "traced as two graphs: layers [start_layer, decoder_replay_start) "
-                "and replay layers + collapse. Relies on _run_layers(..., "
+                "and replay layers + collapse. Trimmed replay uses its own "
+                "attention metadata context and runs eagerly, as do replay "
+                "calls with no input IDs. "
+                "Relies on _run_layers(..., "
                 "aux_hidden_by_layer, ...) returning 5 tensors, _collapse(...), "
                 "_mega_gate_metadata, mhc_post_tilelang, and _run_replay_layers. "
                 "Re-check: argument lists, return arity, aux capture rule, "
@@ -1049,8 +1052,11 @@ MANIFEST = Manifest(
                 "(compress_ratio, decode|prefill); the FlashMLA tile scheduler is"
                 " replaced by empty entries. Widths: window or DSpark non-causal "
                 "width for decode, prefill index width, plus index_topk for "
-                "compressed layers. Re-check: metadata field names/meaning, width"
-                " attributes, new build arguments, CUDA graph assumptions."
+                "compressed layers. Metadata reuse requires mutation versions "
+                "for the query, sequence, slot and replay tensors. Replay "
+                "batches with inference tensors rebuild their metadata. "
+                "Re-check: metadata field names/meaning, width attributes, "
+                "new build arguments, CUDA graph assumptions."
             ),
             impl=(
                 "torch_xcpu/torch_xcpu/ops_defs/deepseek_v41/__init__.py::deepseek_v41_sparse_mla_metadata",

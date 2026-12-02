@@ -361,9 +361,27 @@ class XcpuDeepseekV41Model(DeepseekV4Model):
         aux_hidden_by_layer.update(zip(self.source_aux_layer_ids(), outputs[5:]))
         return outputs[:5]
 
-    def _run_replay_layers(self, *inputs: torch.Tensor | None):
-        assert self.replay_layers is not None
-        return self.replay_layers(*inputs)
+    def _run_replay_layers(
+        self,
+        hidden_states: torch.Tensor,
+        positions: torch.Tensor,
+        input_ids: torch.Tensor | None,
+        pre_mix: torch.Tensor,
+        post_mix: torch.Tensor,
+        res_mix: torch.Tensor,
+        residual: torch.Tensor,
+    ):
+        assert self.replay_layers is not None and self.decoder_replay_layers is not None
+        # Trimmed replay runs under a different attention metadata context.
+        # The normal AOT graph's guards assume the untrimmed context.
+        replay = (
+            self.replay_layers.forward
+            if self.decoder_replay_layers.replay_batch is not None or input_ids is None
+            else self.replay_layers
+        )
+        return replay(
+            hidden_states, positions, input_ids, pre_mix, post_mix, res_mix, residual
+        )
 
     def _collapse(
         self,
